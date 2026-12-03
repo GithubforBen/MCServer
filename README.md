@@ -105,7 +105,9 @@ Join.
 **Wenn es so weit ist:** alle Spieler werden mit Hinweis gekickt, Spieler und Welten gespeichert, jeder
 Server gestoppt - und der Launcher **wartet, bis jeder Java-Prozess wirklich weg ist**. Ein Server
 schließt beim Stoppen zuerst seinen Port und speichert danach; wer auf den Port schaut, startet das
-Netzwerk auf halb geschriebene Welten. Nach drei Minuten wird ein hängender Server hart beendet. Dann
+Netzwerk auf halb geschriebene Welten. Nach drei Minuten wird ein hängender Server hart beendet (SIGKILL,
+siehe [Prozesse, Hänger und gesperrte Welten](#prozesse-hänger-und-gesperrte-welten)). Das gilt auch für
+Server, deren Port schon vorher zu war. Dann
 beendet sich der Launcher mit einem Code, den `run.sh` liest:
 
 | Code | `run.sh` macht |
@@ -164,6 +166,29 @@ erhalten.
 Beim Erstellen wählt man eine Vorlage (`LOBBY`, `SURVIVAL`, `BEDWARS`, `EVENT`), danach Name, RAM und in
 einem eigenen Menü die Plugins. Plugins, die zur Vorlage gehören, sind fest gesetzt, alle anderen
 verfügbaren Plugins lassen sich frei an- und abwählen.
+
+### Prozesse, Hänger und gesperrte Welten
+
+Der Launcher kennt jede Server-JVM über ihre PID: der Startbefehl schreibt sie nach
+`servers/<NAME>/.server.pid` und wird per `exec` selbst zur JVM. Ob ein Server noch läuft, fragt er das
+Betriebssystem, nicht die tmux-Sitzung oder den Port. Eine Folge von `exec`: endet die JVM, schließt sich
+auch ihre tmux-Sitzung; die Ausgabe steht weiter in `logs/latest.log` und `console.log`.
+
+- **Port zu, JVM lebt:** die Website zeigt „fährt herunter …“, ein Start wird bis zum Prozessende verweigert.
+  Ohne Stop-Anfrage gilt der Server nach 2 Minuten als hängend, ein angeforderter Stop bekommt 3 Minuten.
+  Danach beendet der Launcher ihn: tmux-Hangup, SIGTERM und nach 60 Sekunden SIGKILL. Ein Server aus
+  `autostart` wird anschließend vom Autostart-Watchdog wieder gestartet (zählt zum Limit von 3 Starts in
+  30 Minuten).
+- **Gesperrte Welt:** hält irgendein Prozess `<level-name>/session.lock`, wird der Start mit genau diesem
+  Grund verweigert, statt in die Sperre zu laufen.
+- **Ehrlicher Status:** die Konsole sagt „launched“ und erst nach `Done (` „is up“. Ein gescheiterter Start
+  steht sofort als „failed to start: <Grund>“ in der Konsole und als „Start fehlgeschlagen“ auf der Website.
+- **Übrig gebliebene JVMs** aus einem früheren Launcher-Lauf werden beim Launcher-Start beendet, bevor ein
+  Server startet. Neustarts (`/neustart`, Website, `/servermanger restart`) warten auf das Prozessende.
+
+Geprüft durch `ServerLifecycleCheck`, `StartupProgressCheck` und `testing/server-lifecycle/hung-jvm.sh`
+(stellt den Hänger vom 30.11.2026 mit tmux nach); was einen laufenden Launcher braucht, steht in
+`testing/server-lifecycle/recipe.sh`.
 
 ## API
 
