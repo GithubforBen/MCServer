@@ -3,6 +3,9 @@ type: Capability
 title: Server-Lebenszyklus im Launcher
 description: "Warum der Launcher jede Server-JVM über ihre PID verfolgt, hängende Prozesse beendet und Starts in gesperrte Welten verweigert."
 status: draft
+spec: openspec/specs/server-lifecycle/spec.md
+resource: ../../openspec/specs/server-lifecycle/spec.md
+change: 2026-12-03-server-lifecycle
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T18:48:48+01:00 }
 sources:
   - id: process
@@ -11,6 +14,10 @@ sources:
     resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerHandler.java
   - id: hung-jvm
     resource: ../../testing/server-lifecycle/hung-jvm.sh
+  - id: proposal-2026-12-03-server-lifecycle
+    resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/proposal.md
+  - id: design-2026-12-03-server-lifecycle
+    resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/design.md
 ---
 
 # Why

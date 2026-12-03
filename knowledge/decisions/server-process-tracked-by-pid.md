@@ -4,12 +4,13 @@ title: "Server-Prozesse werden über ihre PID verfolgt"
 description: PID per exec in .server.pid statt tmux-Pane oder Port; abgelehnt pane_pid und das Behalten sterbender Server in der Online-Liste.
 status: draft
 decision: accepted
+change: 2026-12-03-server-lifecycle
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T18:48:48+01:00 }
 sources:
   - id: brief
-    resource: ../../openspec/changes/server-lifecycle/brief.md
+    resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/brief.md
   - id: design
-    resource: ../../openspec/changes/server-lifecycle/design.md
+    resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/design.md
   - id: process
     resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerProcess.java
   - id: lock
