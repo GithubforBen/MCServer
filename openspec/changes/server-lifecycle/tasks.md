@@ -17,11 +17,11 @@ scenarios:
 agent: implementer
 ```
 
-- [ ] 1.1 Add `ServerProcess`: PID file, matching a PID to a server directory, and ending a process with hangup, terminate and a forced kill after a grace period
+- [x] 1.1 Add `ServerProcess`: PID file, matching a PID to a server directory, and ending a process with hangup, terminate and a forced kill after a grace period
   - Done when: `ServerLifecycleCheck` runs and exits 0, including a real child process that ignores SIGTERM being forced
-- [ ] 1.2 Add `WorldLock`: whether a server's world `session.lock` is held, honouring `level-name`
+- [x] 1.2 Add `WorldLock`: whether a server's world `session.lock` is held, honouring `level-name`
   - Done when: `ServerLifecycleCheck` runs and exits 0, including a lock held by a second JVM
-- [ ] 1.3 Add `LingerPolicy`: wait, hung after 2 minutes, stop timed out after 3 minutes
+- [x] 1.3 Add `LingerPolicy`: wait, hung after 2 minutes, stop timed out after 3 minutes
   - Done when: `ServerLifecycleCheck` runs and exits 0
 
 ## 2. Start reporting
@@ -37,7 +37,7 @@ scenarios:
 agent: implementer
 ```
 
-- [ ] 2.1 Remember a failed start and its first error line in `StartupProgress`
+- [x] 2.1 Remember a failed start and its first error line in `StartupProgress`
   - Done when: `StartupProgressCheck` runs and exits 0 on the console lines of 2026-11-30
 
 ## 3. Server instance and handler
@@ -60,9 +60,9 @@ scenarios:
 agent: implementer
 ```
 
-- [ ] 3.1 `ServerInstance`: start through `exec` with a PID file, process check by PID, escalating `kill()`, honest start log, failed starts leave the startup grace
+- [x] 3.1 `ServerInstance`: start through `exec` with a PID file, process check by PID, escalating `kill()`, honest start log, failed starts leave the startup grace
   - Done when: `./mvnw -B -q -pl ServerLauncherApplication -am compile` passes
-- [ ] 3.2 `ServerHandler`: lingering servers and their sweep, start guards, per-server lock, orphans at launcher start, failure reasons, `awaitExit` and `killServer`
+- [x] 3.2 `ServerHandler`: lingering servers and their sweep, start guards, per-server lock, orphans at launcher start, failure reasons, `awaitExit` and `killServer`
   - Done when: `./mvnw -B -q -pl ServerLauncherApplication -am compile` passes and `ServerLifecycleCheck` still exits 0
 
 ## 4. Callers and website
@@ -82,13 +82,13 @@ scenarios:
 agent: implementer
 ```
 
-- [ ] 4.1 `AutostartWatchdog` sweeps lingering servers and asks the handler whether a process is alive
+- [x] 4.1 `AutostartWatchdog` sweeps lingering servers and asks the handler whether a process is alive
   - Done when: `./mvnw -B -q -pl ServerLauncherApplication -am compile` passes
-- [ ] 4.2 `RestartScheduler` waits for lingering servers too
+- [x] 4.2 `RestartScheduler` waits for lingering servers too
   - Done when: `./mvnw -B -q -pl ServerLauncherApplication -am compile` passes
-- [ ] 4.3 Single-server restarts in `ServerModule` and `RestartServerEvent` wait for the process and kill on timeout
+- [x] 4.3 Single-server restarts in `ServerModule` and `RestartServerEvent` wait for the process and kill on timeout
   - Done when: `./mvnw -B -q -pl ServerLauncherApplication -am compile` passes
-- [ ] 4.4 The admin website shows shutting-down servers and failed starts
+- [x] 4.4 The admin website shows shutting-down servers and failed starts
   - Done when: `/api/servers` returns `stopping` and `failure`, and `app.js` renders both
 
 ## 5. Docs and recipe
@@ -102,7 +102,7 @@ scenarios: []
 agent: implementer
 ```
 
-- [ ] 5.1 Describe the process tracking in the README and add `testing/server-lifecycle/recipe.sh` naming, with a `spec: server-lifecycle#<scenario>` comment, every scenario no check covers
+- [x] 5.1 Describe the process tracking in the README and add `testing/server-lifecycle/recipe.sh` naming, with a `spec: server-lifecycle#<scenario>` comment, every scenario no check covers
   - Done when: `node scripts/specfold.mjs trace --change server-lifecycle` reports 0 uncovered
 
 ## 6. Knowledge
@@ -114,7 +114,7 @@ scenarios: []
 agent: knowledge-curator
 ```
 
-- [ ] 6.1 Write the concepts listed in knowledge.md
+- [x] 6.1 Write the concepts listed in knowledge.md
   - Done when: `node scripts/specfold.mjs validate` exits 0
 
 ## Workflow follow-up

@@ -1,0 +1,29 @@
+---
+type: Capability
+title: Server-Lebenszyklus im Launcher
+description: "Warum der Launcher jede Server-JVM über ihre PID verfolgt, hängende Prozesse beendet und Starts in gesperrte Welten verweigert."
+status: draft
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T18:48:48+01:00 }
+sources:
+  - id: process
+    resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerProcess.java
+  - id: handler
+    resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerHandler.java
+  - id: hung-jvm
+    resource: ../../testing/server-lifecycle/hung-jvm.sh
+---
+
+# Why
+
+Vom 30.11.2026 19:55 bis 03.12.2026 17:08 war SURVIVAL aus, obwohl der Server selbst nur eine Minute hing. Auslöser war ein Haufen Item-Entities an einer Farm, die ein Netherportal ständig geladen hielt; der Paper-Watchdog wollte den Server stoppen, und der Stopp blieb hängen. Der Launcher kannte den Server nur über tmux-Sitzung und Port: er hielt den geschlossenen Port für „weg“, beendete die tmux-Sitzung der noch stoppenden JVM (SIGHUP), und deren Shutdown-Hook wartete danach für immer. Die JVM hielt drei Tage lang 14 GB und `world/session.lock`. Fünf Neustarts starben in Sekunden an der Sperre, die Konsole meldete jedes Mal „Server SURVIVAL started“.
+
+# How it works
+
+Der Startbefehl schreibt die PID nach `.server.pid` und wird per `exec` selbst zur JVM; der Launcher fragt das Betriebssystem nach dieser PID. Ein Server, dessen Port zu ist und dessen JVM noch läuft, wird weiterverfolgt, statt vergessen. Hängt er zu lange, wird er beendet, und zwar so, dass es auch bei einem hängenden Shutdown-Hook wirkt. Ein Start wird verweigert, solange die alte JVM lebt oder die Welt gesperrt ist, und der Status sagt erst „is up“, wenn der Server es selbst sagt. Wie das gebaut ist und was dagegen sprach: [Entscheidung](/decisions/server-process-tracked-by-pid.md).
+
+`testing/server-lifecycle/hung-jvm.sh` stellt den Hänger mit tmux und einer JVM mit hängendem Shutdown-Hook echt nach. Die Schritte, die einen laufenden Launcher brauchen, stehen in `testing/server-lifecycle/recipe.sh` und sind noch nicht auf dem echten Server abgegangen.
+
+# Related
+
+- [Launcher](/architecture/launcher.md)
+- [Hängender oder verwaister Server](/runbooks/hung-server.md)
