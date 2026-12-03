@@ -26,20 +26,12 @@ public class RestartServerEvent implements EventHandler<RequestServerRestartEven
         }
         ServerInstance stopped = Main.getInstance().getServerHandler().stop(request.getServerName());
         new Thread(() -> {
-            long deadline = System.currentTimeMillis() + SHUTDOWN_TIMEOUT_MS;
-            // wait until the old server is really gone, otherwise the port is still taken
-            while (Main.getInstance().getServerHandler().doesInstanceExist(request.getServerName())) {
-                if (System.currentTimeMillis() > deadline) {
-                    System.out.println(request.getServerName() + " did not stop in time - not restarting it.");
-                    return;
-                }
-                System.out.println("Waiting for " + request.getServerName() + " to stop...");
-                try {
-                    Thread.sleep(1000L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+            // wait until the old process is really gone - a closed port is not enough, the world is still locked
+            System.out.println("Waiting for " + request.getServerName() + " to stop...");
+            if (!Main.getInstance().getServerHandler().awaitExit(request.getServerName(), SHUTDOWN_TIMEOUT_MS)) {
+                if (Thread.currentThread().isInterrupted()) return;
+                System.out.println(request.getServerName() + " did not stop in time - killing it before the restart.");
+                Main.getInstance().getServerHandler().killServer(request.getServerName());
             }
             try {
                 Main.getInstance().getServerHandler().startNewInstance(stopped.getName(), stopped.getAllocatedMemoryMB(),

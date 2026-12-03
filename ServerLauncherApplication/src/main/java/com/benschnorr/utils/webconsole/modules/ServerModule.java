@@ -27,7 +27,7 @@ public class ServerModule implements WebModule {
 
     /** Where the servers that were created in earlier runs are remembered. */
     private static final String CONFIG_ROOT = "servers";
-    /** How long a restart waits for the old process to release its port. */
+    /** How long a restart waits for the old process to exit before it is killed. */
     private static final long SHUTDOWN_TIMEOUT_MS = 120_000L;
 
     @Override
@@ -176,7 +176,7 @@ public class ServerModule implements WebModule {
     }
 
     /**
-     * Stops a server and starts it again once its port is free. The waiting happens in the background, so
+     * Stops a server and starts it again once its process has exited - or was killed for taking too long. The waiting happens in the background, so
      * the browser gets an answer right away.
      *
      * @param ctx the request being answered
@@ -200,18 +200,11 @@ public class ServerModule implements WebModule {
             return;
         }
         Thread restarter = new Thread(() -> {
-            long deadline = System.currentTimeMillis() + SHUTDOWN_TIMEOUT_MS;
-            while (handler.doesInstanceExist(name)) {
-                if (System.currentTimeMillis() > deadline) {
-                    System.out.println(name + " did not stop in time - not restarting it.");
-                    return;
-                }
-                try {
-                    Thread.sleep(1000L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+            // the port closes long before the world is saved and released: wait for the process itself
+            if (!handler.awaitExit(name, SHUTDOWN_TIMEOUT_MS)) {
+                if (Thread.currentThread().isInterrupted()) return;
+                System.out.println(name + " did not stop in time - killing it before the restart.");
+                handler.killServer(name);
             }
             try {
                 handler.startNewInstance(stopped.getName(), stopped.getAllocatedMemoryMB(),
