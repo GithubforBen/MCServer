@@ -71,6 +71,7 @@ public class ServerModule implements WebModule {
         ConfigurationSection section = config.getConfigurationSection(CONFIG_ROOT);
         if (section != null) {
             for (String name : section.getKeys(false)) {
+                ListenerAdapter.ServerName known = resolve(name);
                 byName.put(name, new JSONObject()
                         .put("name", name)
                         .put("port", section.getInt(name + ".port", ListenerAdapter.ServerName.NO_PORT))
@@ -78,7 +79,10 @@ public class ServerModule implements WebModule {
                         .put("template", section.getString(name + ".template", "EVENT"))
                         .put("software", section.getString(name + ".software", "PAPER"))
                         .put("online", false)
-                        .put("starting", false));
+                        .put("starting", false)
+                        // port closed, JVM still running: a start would be refused until it has exited
+                        .put("stopping", known != null && handler.isLingering(known))
+                        .put("failure", known == null ? JSONObject.NULL : orNull(handler.getFailure(known))));
             }
         }
 
@@ -97,7 +101,9 @@ public class ServerModule implements WebModule {
                     .put("template", instance.getTemplate().name())
                     .put("software", instance.getJarFile().name())
                     .put("online", online)
-                    .put("starting", !online && instance.isStarting()));
+                    .put("starting", !online && instance.isStarting())
+                    .put("stopping", false)
+                    .put("failure", JSONObject.NULL));
         }
 
         List<String> names = new ArrayList<>(byName.keySet());
@@ -105,6 +111,10 @@ public class ServerModule implements WebModule {
         JSONArray array = new JSONArray();
         for (String name : names) array.put(byName.get(name));
         return array;
+    }
+
+    private static Object orNull(String value) {
+        return value == null ? JSONObject.NULL : value;
     }
 
     /**

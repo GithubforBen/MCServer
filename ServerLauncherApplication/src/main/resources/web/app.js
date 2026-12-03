@@ -475,8 +475,9 @@
 
         function renderServerRow(server) {
             var running = server.online || server.starting;
-            var stateText = server.online ? 'läuft' : (server.starting ? 'startet ...' : 'aus');
-            var dotClass = server.online ? 'online' : (server.starting ? 'starting' : 'offline');
+            var stateText = server.online ? 'läuft' : (server.starting ? 'startet ...'
+                    : (server.stopping ? 'fährt herunter ...' : (server.failure ? 'Start fehlgeschlagen' : 'aus')));
+            var dotClass = server.online ? 'online' : (server.starting || server.stopping ? 'starting' : 'offline');
 
             var meta = [];
             if (server.port && server.port > 0) meta.push('Port ' + server.port);
@@ -495,6 +496,9 @@
                 });
                 actions.appendChild(stopButton);
                 actions.appendChild(restartButton);
+            } else if (server.stopping) {
+                // the old process still holds the world; the launcher refuses a start until it has exited
+                actions.appendChild(el('span', {className: 'muted', text: 'wartet auf das Prozessende'}));
             } else {
                 var startButton = el('button', {text: 'Anschalten', type: 'button', className: 'small'});
                 startButton.addEventListener('click', function () {
@@ -503,11 +507,17 @@
                 actions.appendChild(startButton);
             }
 
+            var failure = !running && server.failure
+                    ? el('div', {className: 'meta', text: 'Grund: ' + (server.failure.length > 160
+                            ? server.failure.substring(0, 160) + ' …' : server.failure)})
+                    : null;
+
             return el('div', {className: 'row state-' + (server.online ? 'nominal'
-                    : (server.starting ? 'caution' : 'alarm'))}, [
+                    : (server.starting || server.stopping ? 'caution' : 'alarm'))}, [
                 el('div', {className: 'grow'}, [
                     el('div', {className: 'name', text: server.name}),
-                    el('div', {className: 'meta', text: meta.join(' · ')})
+                    el('div', {className: 'meta', text: meta.join(' · ')}),
+                    failure
                 ]),
                 el('span', {className: 'status'}, [
                     el('span', {className: 'dot ' + dotClass}),
