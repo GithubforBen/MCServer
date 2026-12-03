@@ -23,6 +23,7 @@ public final class ServerLifecycleCheck {
         processMatching();
         endingProcesses();
         worldLock();
+        lingering();
 
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -116,6 +117,25 @@ public final class ServerLifecycleCheck {
         Files.writeString(new File(server, "server.properties").toPath(), "motd=x\nlevel-name=farmwelt\n");
         check("level-name picks the world folder",
                 WorldLock.lockFile(server).equals(new File(server, "farmwelt/session.lock")));
+    }
+
+    // spec: server-lifecycle#server-hangs-while-shutting-down-on-its-own
+    // spec: server-lifecycle#requested-stop-does-not-finish
+    // spec: server-lifecycle#server-shuts-down-normally
+    private static void lingering() {
+        long closed = 1_000_000L;
+        long minute = 60_000L;
+        check("a fresh closed port waits", LingerPolicy.judge(closed + minute, closed, 0) == LingerPolicy.Verdict.WAIT);
+        check("exactly two minutes still waits",
+                LingerPolicy.judge(closed + 2 * minute, closed, 0) == LingerPolicy.Verdict.WAIT);
+        check("past two minutes without a stop is hung",
+                LingerPolicy.judge(closed + 2 * minute + 1, closed, 0) == LingerPolicy.Verdict.HUNG);
+        check("a requested stop gets three minutes, not two",
+                LingerPolicy.judge(closed + 2 * minute + 1, closed, closed) == LingerPolicy.Verdict.WAIT);
+        check("past three minutes a requested stop timed out",
+                LingerPolicy.judge(closed + 3 * minute + 1, closed, closed) == LingerPolicy.Verdict.STOP_TIMED_OUT);
+        check("the stop counts from when it was requested",
+                LingerPolicy.judge(closed + 4 * minute, closed, closed + 2 * minute) == LingerPolicy.Verdict.WAIT);
     }
 
     /** Runs in a second JVM: holds the lock on the given file until it is killed. */
