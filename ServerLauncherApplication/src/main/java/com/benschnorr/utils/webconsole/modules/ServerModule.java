@@ -27,7 +27,7 @@ public class ServerModule implements WebModule {
 
     /** Where the servers that were created in earlier runs are remembered. */
     private static final String CONFIG_ROOT = "servers";
-    /** How long a restart waits for the old process to release its port. */
+    /** How long a restart waits for the old process to exit before it is killed. */
     private static final long SHUTDOWN_TIMEOUT_MS = 120_000L;
 
     @Override
@@ -71,6 +71,7 @@ public class ServerModule implements WebModule {
         ConfigurationSection section = config.getConfigurationSection(CONFIG_ROOT);
         if (section != null) {
             for (String name : section.getKeys(false)) {
+                ListenerAdapter.ServerName known = resolve(name);
                 byName.put(name, new JSONObject()
                         .put("name", name)
                         .put("port", section.getInt(name + ".port", ListenerAdapter.ServerName.NO_PORT))
@@ -78,7 +79,10 @@ public class ServerModule implements WebModule {
                         .put("template", section.getString(name + ".template", "EVENT"))
                         .put("software", section.getString(name + ".software", "PAPER"))
                         .put("online", false)
-                        .put("starting", false));
+                        .put("starting", false)
+                        // port closed, JVM still running: a start would be refused until it has exited
+                        .put("stopping", known != null && handler.isLingering(known))
+                        .put("failure", known == null ? JSONObject.NULL : orNull(handler.getFailure(known))));
             }
         }
 
@@ -97,7 +101,9 @@ public class ServerModule implements WebModule {
                     .put("template", instance.getTemplate().name())
                     .put("software", instance.getJarFile().name())
                     .put("online", online)
-                    .put("starting", !online && instance.isStarting()));
+                    .put("starting", !online && instance.isStarting())
+                    .put("stopping", false)
+                    .put("failure", JSONObject.NULL));
         }
 
         List<String> names = new ArrayList<>(byName.keySet());
@@ -105,6 +111,10 @@ public class ServerModule implements WebModule {
         JSONArray array = new JSONArray();
         for (String name : names) array.put(byName.get(name));
         return array;
+    }
+
+    private static Object orNull(String value) {
+        return value == null ? JSONObject.NULL : value;
     }
 
     /**
@@ -176,7 +186,7 @@ public class ServerModule implements WebModule {
     }
 
     /**
-     * Stops a server and starts it again once its port is free. The waiting happens in the background, so
+     * Stops a server and starts it again once its process has exited - or was killed for taking too long. The waiting happens in the background, so
      * the browser gets an answer right away.
      *
      * @param ctx the request being answered
@@ -200,18 +210,11 @@ public class ServerModule implements WebModule {
             return;
         }
         Thread restarter = new Thread(() -> {
-            long deadline = System.currentTimeMillis() + SHUTDOWN_TIMEOUT_MS;
-            while (handler.doesInstanceExist(name)) {
-                if (System.currentTimeMillis() > deadline) {
-                    System.out.println(name + " did not stop in time - not restarting it.");
-                    return;
-                }
-                try {
-                    Thread.sleep(1000L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+            // the port closes long before the world is saved and released: wait for the process itself
+            if (!handler.awaitExit(name, SHUTDOWN_TIMEOUT_MS)) {
+                if (Thread.currentThread().isInterrupted()) return;
+                System.out.println(name + " did not stop in time - killing it before the restart.");
+                handler.killServer(name);
             }
             try {
                 handler.startNewInstance(stopped.getName(), stopped.getAllocatedMemoryMB(),

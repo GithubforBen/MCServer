@@ -9,6 +9,8 @@ sources:
     resource: ../../ServerLauncherApplication/
   - id: readme
     resource: ../../README.md
+  - id: server-handler
+    resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerHandler.java
 ---
 
 # Responsibility
@@ -16,6 +18,8 @@ sources:
 Der Launcher (`com.benschnorr.Main`) läuft außerhalb der Minecraft-Server und ist der Host des Netzwerks. Er startet zuerst den Proxy, dann die Server aus `autostart` in der `main-config.yml`, und legt weitere Server an, wenn jemand sie anfordert. Netzwerkweite Daten gehören ihm: Geld, Teams, Events, Läufe und Ergebnisse liegen als `.yml` beim Launcher und nicht auf einem Spielserver, damit kein einzelner Server sie mitnimmt.
 
 Dazu kommen Discord-Bot, Admin-Website, Tickets, Lotto und der Ablauf von `/neustart`, der bei `update` auch `git pull` und den Build ausführt.
+
+Jede Server-JVM verfolgt er über ihre PID in `servers/<NAME>/.server.pid`. Server mit geschlossenem Port und lebender JVM verfolgt er weiter und beendet sie, wenn sie hängen; Starts in eine gesperrte Welt verweigert er. Siehe [Server-Lebenszyklus](/capabilities/server-lifecycle.md).
 
 # Interfaces
 
@@ -27,3 +31,4 @@ Dazu kommen Discord-Bot, Admin-Website, Tickets, Lotto und der Ablauf von `/neus
 - [Gemeinsamer Code](/architecture/common-code.md)
 - [Velocity-Plugin](/architecture/velocity.md)
 - [Bits](/domain/bits.md)
+- [Server-Lebenszyklus](/capabilities/server-lifecycle.md)

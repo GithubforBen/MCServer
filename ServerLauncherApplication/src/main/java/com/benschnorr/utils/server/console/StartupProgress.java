@@ -22,6 +22,10 @@ public class StartupProgress {
      * because paper also writes {@code Done preparing level "world" (3.887s)} halfway through.
      */
     private static final Pattern DONE = Pattern.compile("\\bDone \\(\\d");
+    /** What paper prints when its start failed; the cause follows on the next lines. */
+    private static final String FAILED = "Failed to start the minecraft server";
+    /** A line that names the cause, as opposed to the stack frames under it. */
+    private static final Pattern CAUSE = Pattern.compile("[A-Za-z0-9_$.]+(Exception|Error)\\b");
 
     /**
      * How long a reachable server that never said a word is given before it counts as up. Long enough for
@@ -38,6 +42,10 @@ public class StartupProgress {
     private volatile boolean sawOutput;
     /** Since when the port has been answering without interruption, {@code 0} when it is not. */
     private volatile long reachableSince;
+    /** Why the start failed, {@code null} while nothing went wrong. */
+    private volatile String failure;
+    /** Whether {@link #failure} is still the bare marker line, waiting for the cause to follow. */
+    private volatile boolean causePending;
 
     /**
      * Feeds one console line in.
@@ -47,6 +55,19 @@ public class StartupProgress {
     public void onLine(String line) {
         if (line == null || line.isBlank()) return;
         sawOutput = true;
+        if (line.contains(FAILED)) {
+            failure = FAILED;
+            causePending = true;
+            return;
+        }
+        if (causePending) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("at ") && !trimmed.startsWith("...") && CAUSE.matcher(trimmed).find()) {
+                failure = trimmed;
+                causePending = false;
+            }
+            return;
+        }
         if (phase == ServerPhase.READY || phase == ServerPhase.STOPPING) return;
 
         if (DONE.matcher(line).find()) {
@@ -91,6 +112,8 @@ public class StartupProgress {
         percent = 0;
         sawOutput = false;
         reachableSince = 0L;
+        failure = null;
+        causePending = false;
     }
 
     /**
@@ -115,6 +138,13 @@ public class StartupProgress {
         if (now - reachableSince < (sawOutput ? TALKING_FALLBACK_MS : SILENT_FALLBACK_MS)) return;
         phase = ServerPhase.READY;
         percent = 100;
+    }
+
+    /**
+     * @return why the start failed - the exception line when the console showed one - or {@code null}
+     */
+    public String getFailure() {
+        return failure;
     }
 
     public ServerPhase getPhase() {

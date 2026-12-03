@@ -18,6 +18,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
 
 public class ServerInstance {
 
@@ -27,6 +29,8 @@ public class ServerInstance {
     private static final int PROXY_PORT = 25565;
     /** The file tmux pipes the console output of the server into. */
     private static final String CONSOLE_LOG = "console.log";
+    /** How long a server that is being killed gets to shut down before it is forced (SIGKILL). */
+    private static final long KILL_GRACE_MS = 60_000L;
 
     private final ListenerAdapter.ServerName name;
     private final File directory;
@@ -37,6 +41,10 @@ public class ServerInstance {
     private final FileType.PLUGIN[] plugins;
     private long startedAt;
     private boolean stopRequested;
+    /** When a stop was asked for, {@code 0} while nobody asked. */
+    private volatile long stopRequestedAt;
+    /** The JVM of this server, found through the PID file its start command writes. */
+    private final ServerProcess jvm;
     private final ConsoleBuffer console = new ConsoleBuffer();
     private ConsoleTailer consoleTailer;
     private final StartupProgress progress = new StartupProgress();
@@ -58,6 +66,7 @@ public class ServerInstance {
         if (!directory.exists()) {
             directory.mkdirs();
         }
+        this.jvm = new ServerProcess(directory);
         switch (jarFile) {
             case PAPER -> {
                 YamlConfiguration config = Main.getInstance().getConfiguration().getConfig();
@@ -89,13 +98,19 @@ public class ServerInstance {
         System.out.println("Starting server " + name + (name.isJoinable() ? " on port " + name.getPort() : ""));
         startedAt = System.currentTimeMillis();
         stopRequested = false;
+        stopRequestedAt = 0L;
         progress.reset();
+        // an old PID file would make the new start look like the old process
+        jvm.forget();
         createSession();
         // the proxy keeps the plain start it always had: it holds no world, and its heap is small either way
-        String jvm = jarFile == FileType.SERVER.PAPER
+        String jvmFlags = jarFile == FileType.SERVER.PAPER
                 ? String.join(" ", JvmFlags.forGameServer(allocatedMemoryMB))
                 : "-Xmx" + allocatedMemoryMB + "m";
-        String command = quote(javaBinary()) + " " + jvm + " -jar " + quote(FileType.SERVER.getFileName(jarFile));
+        // exec turns the shell into the JVM, so the PID it writes first is the JVM's
+        // see knowledge: /decisions/server-process-tracked-by-pid.md
+        String command = ServerProcess.launchPrefix() + quote(javaBinary()) + " " + jvmFlags + " -jar "
+                + quote(FileType.SERVER.getFileName(jarFile));
         ProcessBuilder pb = new ProcessBuilder("tmux", "send-keys", "-t", session(), command, "C-m").directory(directory);
         System.out.println(pb.command());
         pb.redirectErrorStream(true);
@@ -104,7 +119,8 @@ public class ServerInstance {
         // before the capture, so a line that arrives immediately is not overwritten by the launch itself
         progress.onLaunched();
         startConsoleCapture();
-        System.out.println("Server " + name + " started");
+        // launched, not started: whether it comes up is only known once it says "Done" - or fails
+        System.out.println("Server " + name + " launched");
     }
 
     /**
@@ -136,8 +152,9 @@ public class ServerInstance {
 
     /**
      * Creates the tmux session the server runs in, replacing one an earlier run left behind. A stale
-     * session still holds that run's shell - or a server that never died properly - and {@code send-keys}
-     * would type the start command into it instead of into a fresh prompt.
+     * session still holds that run's shell, and {@code send-keys} would type the start command into it
+     * instead of into a fresh prompt. A session that still holds a live JVM never gets here: the handler
+     * refuses that start, because killing the session is what hung SURVIVAL on 2026-11-30.
      */
     private void createSession() throws IOException {
         // no session to replace on the first start, so a failure here is normal and ignored
@@ -182,7 +199,13 @@ public class ServerInstance {
         console.clear();
         exec("tmux", "pipe-pane", "-t", session(), "cat >> '" + log.getAbsolutePath() + "'");
         if (progressSubscription != null) progressSubscription.close();
-        progressSubscription = console.subscribe(progress::onLine);
+        progressSubscription = console.subscribe(line -> {
+            boolean wasReady = progress.getPhase() == ServerPhase.READY;
+            progress.onLine(line);
+            if (!wasReady && progress.getPhase() == ServerPhase.READY) {
+                System.out.println("Server " + name + " is up");
+            }
+        });
         if (consoleTailer != null) consoleTailer.stop();
         consoleTailer = new ConsoleTailer(log, console);
         consoleTailer.start();
@@ -218,6 +241,7 @@ public class ServerInstance {
     public void stop() throws IOException {
         System.out.println("Stopping server " + name);
         stopRequested = true;
+        stopRequestedAt = System.currentTimeMillis();
         ServerHandler handler = com.benschnorr.Main.getInstance() == null ? null : com.benschnorr.Main.getInstance().getServerHandler();
         if (handler != null) handler.markStoppedOnPurpose(name);
         progress.onStopping();
@@ -241,42 +265,74 @@ public class ServerInstance {
      * Whether the java process of this server is still there - which is not the same as {@link #isAlive()}.
      * <p>
      * A stopping server closes its port first and saves its worlds after that, so a closed port says the
-     * server stopped taking players, not that it is done. The server runs in a shell inside its tmux
-     * session; as long as that shell has a child, the server is still busy.
+     * server stopped taking players, not that it is done. The operating system is asked for the PID the
+     * start command wrote, which keeps working when the tmux session is gone.
      *
      * @return whether the process is still running
      */
     public boolean isProcessRunning() {
-        try {
-            Process panes = new ProcessBuilder("tmux", "list-panes", "-t", session(), "-F", "#{pane_pid}")
-                    .redirectErrorStream(true).start();
-            String output = new String(panes.getInputStream().readAllBytes()).trim();
-            if (panes.waitFor() != 0 || output.isEmpty()) return false;
-            for (String shell : output.split("\\s+")) {
-                Process children = new ProcessBuilder("pgrep", "-P", shell.trim()).start();
-                if (children.waitFor() == 0) return true;
-            }
-            return false;
-        } catch (IOException e) {
-            return false;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return true;
-        }
+        if (jvm.find().isPresent()) return true;
+        // right after the start the shell may not have written the PID file yet
+        return !jvm.isRecorded() && startedAt != 0
+                && System.currentTimeMillis() - startedAt < ServerProcess.LAUNCH_WINDOW_MS;
     }
 
     /**
-     * Ends the server the hard way: its tmux session goes, and with it the process. Only for a server
-     * that did not stop on its own in time - it saves what its shutdown hook still manages to save.
+     * @return the PID of the running JVM, empty when there is none
      */
-    public void kill() {
-        try {
-            new ProcessBuilder("tmux", "kill-session", "-t", session()).start().waitFor();
-        } catch (IOException e) {
-            System.out.println("Could not kill " + name + ": " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+    public OptionalLong getPid() {
+        Optional<ProcessHandle> process = jvm.find();
+        return process.isPresent() ? OptionalLong.of(process.get().pid()) : OptionalLong.empty();
+    }
+
+    /**
+     * Ends the server the hard way, for one that did not stop on its own in time. Its tmux session goes
+     * first, which lets the shutdown hook save what it still can; a JVM whose shutdown hook hangs ignores
+     * that, so it is forced after {@link #KILL_GRACE_MS}. Returns only once the process is gone.
+     *
+     * @return whether it had to be forced
+     */
+    public boolean kill() {
+        stopConsoleCapture();
+        Runnable hangup = () -> {
+            try {
+                new ProcessBuilder("tmux", "kill-session", "-t", session()).start().waitFor();
+            } catch (IOException e) {
+                System.out.println("Could not kill the tmux session of " + name + ": " + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Optional<ProcessHandle> process = jvm.find();
+        if (process.isEmpty()) {
+            hangup.run();
+            return false;
         }
+        System.out.println("Ending " + name + " (PID " + process.get().pid() + ")");
+        boolean forced = ServerProcess.end(process.get(), hangup, KILL_GRACE_MS);
+        System.out.println(forced
+                ? name + " ignored the shutdown request for " + KILL_GRACE_MS / 1000 + " s - forced to end (SIGKILL)"
+                : name + " has ended");
+        return forced;
+    }
+
+    /**
+     * @return why the last start failed, or {@code null} when it did not (or has not yet)
+     */
+    public String getFailure() {
+        String reason = progress.getFailure();
+        if (reason != null) return reason;
+        if (!stopRequested && startedAt != 0 && progress.getPhase().isStartingUp() && !isProcessRunning()) {
+            return "the java process ended before the server was up";
+        }
+        return null;
+    }
+
+    /**
+     * @return when a stop was asked for, {@code 0} while nobody asked
+     */
+    public long getStopRequestedAt() {
+        return stopRequestedAt;
     }
 
     public ListenerAdapter.ServerName getName() {
@@ -310,7 +366,11 @@ public class ServerInstance {
      * @return whether the server is still booting and therefore not reachable yet
      */
     public boolean isStarting() {
-        return !stopRequested && startedAt != 0 && System.currentTimeMillis() - startedAt < STARTUP_GRACE_MS;
+        if (stopRequested || startedAt == 0 || System.currentTimeMillis() - startedAt >= STARTUP_GRACE_MS) {
+            return false;
+        }
+        // a start that failed is over, not slow: it leaves the list at once instead of after the grace
+        return progress.getFailure() == null && isProcessRunning();
     }
 
     /**

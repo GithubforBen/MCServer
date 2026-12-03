@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-03
+
+* **Update**: Server-Lebenszyklus: PID-Verfolgung, Hänger und gesperrte Welten (Change server-lifecycle)
+* **Change**: 2026-12-03-server-lifecycle: created 3, updated 1, deprecated 0
+
 ## 2026-11-06
 
 * **Change**: 2026-11-06-shop-buyback: created 2, updated 2, deprecated 0
