@@ -1,8 +1,10 @@
 package com.benschnorr.utils.server;
 
 import java.io.File;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 /**
  * Checks the pieces the launcher uses to follow a server's JVM: finding it by its PID file and ending it.
@@ -14,8 +16,13 @@ public final class ServerLifecycleCheck {
     private static int passed;
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 1) {
+            holdLock(args[0]);
+            return;
+        }
         processMatching();
         endingProcesses();
+        worldLock();
 
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -80,6 +87,45 @@ public final class ServerLifecycleCheck {
         took = System.currentTimeMillis() - started;
         check("a process that exits on SIGTERM is not forced", !forced);
         check("and the kill returns right after it exited", !polite.isAlive() && took < 5_000L);
+    }
+
+    // spec: server-lifecycle#world-locked-by-an-unknown-process
+    private static void worldLock() throws Exception {
+        File server = Files.createTempDirectory("SURVIVAL").toFile();
+        check("a world without a lock file is free", !WorldLock.isHeld(server));
+        File lock = new File(server, "world/session.lock");
+        lock.getParentFile().mkdirs();
+        Files.writeString(lock.toPath(), "☃");
+        check("an unheld lock file is free", !WorldLock.isHeld(server));
+
+        // the real case: another JVM holds the world, the way a hung paper server does
+        String javaBinary = ProcessHandle.current().info().command().orElse("java");
+        Process holder = new ProcessBuilder(javaBinary, "-cp", System.getProperty("java.class.path"),
+                ServerLifecycleCheck.class.getName(), lock.getAbsolutePath()).start();
+        String said = new String(holder.getInputStream().readNBytes(6));
+        check("the second JVM took the lock", "locked".equals(said));
+        check("a lock held by another process is seen", WorldLock.isHeld(server));
+        holder.destroyForcibly().waitFor();
+        check("the lock is free once that process is gone", !WorldLock.isHeld(server));
+
+        try (FileChannel channel = FileChannel.open(lock.toPath(),
+                StandardOpenOption.WRITE); var held = channel.lock()) {
+            check("a lock held inside the launcher is seen", WorldLock.isHeld(server));
+        }
+
+        Files.writeString(new File(server, "server.properties").toPath(), "motd=x\nlevel-name=farmwelt\n");
+        check("level-name picks the world folder",
+                WorldLock.lockFile(server).equals(new File(server, "farmwelt/session.lock")));
+    }
+
+    /** Runs in a second JVM: holds the lock on the given file until it is killed. */
+    private static void holdLock(String path) throws Exception {
+        try (FileChannel channel = FileChannel.open(Path.of(path),
+                StandardOpenOption.WRITE); var held = channel.lock()) {
+            System.out.print("locked");
+            System.out.flush();
+            Thread.sleep(120_000L);
+        }
     }
 
     private static void record(File server, Process process) throws Exception {
