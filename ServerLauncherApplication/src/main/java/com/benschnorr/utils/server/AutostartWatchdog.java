@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit;
  * Not forever: a server that dies right after every start has something wrong with it that a fourth start
  * does not fix, and restarting it in a loop only hides that. After {@link #MAX_RESTARTS} starts within
  * {@link #WINDOW_MS} it is left down, and the console says so.
+ * <p>
+ * Each check first lets the handler deal with servers whose port closed while their JVM kept running: a hung
+ * one is killed there, and is then brought back here like any other crash.
  */
 public class AutostartWatchdog {
 
@@ -55,6 +58,7 @@ public class AutostartWatchdog {
 
     private void check() {
         try {
+            servers.sweepLingering();
             YamlConfiguration config = Main.getInstance().getConfiguration().getConfig();
             for (String raw : config.getStringList("autostart")) {
                 ListenerAdapter.ServerName name;
@@ -64,9 +68,9 @@ public class AutostartWatchdog {
                     continue;
                 }
                 if (servers.doesInstanceExist(name) || servers.wasStoppedOnPurpose(name)) continue;
-                // a server whose process still runs is starting or saving, not crashed
-                ServerInstance stale = servers.getInstance(name);
-                if (stale != null && stale.isProcessRunning()) continue;
+                // a server whose process still runs is starting or saving, not crashed - asked by PID, because
+                // the handler no longer lists a server once its port is closed
+                if (servers.hasLiveProcess(name)) continue;
                 bringBack(name, config);
             }
         } catch (Throwable e) {
