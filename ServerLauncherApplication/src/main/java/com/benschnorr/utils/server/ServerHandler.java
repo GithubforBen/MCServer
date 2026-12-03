@@ -10,14 +10,19 @@ import com.benschnorr.types.ServerTemplate;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Runs the servers of the network.
@@ -25,13 +30,36 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * There is no fixed list of servers anymore: any name can be started, a free port is assigned and
  * remembered, and the rest of the network is told about it. That means an unlimited number of servers - for
  * example one per event - can run next to each other.
+ * <p>
+ * {@link #getInstances()} holds the servers that are online or still starting. A server whose port closed
+ * while its JVM keeps running moves to a second list and is followed until the JVM exits; one that does not
+ * exit in time is killed. see knowledge: /decisions/server-process-tracked-by-pid.md
  */
 public class ServerHandler {
 
     /** Where the ports and settings of every known server are stored. */
     private static final String CONFIG_ROOT = "servers";
+    /** Where the server directories live, the same root {@link ServerInstance} uses. */
+    private static final File SERVERS_ROOT = new File("./servers/");
+    /** How long a JVM left from an earlier launcher run gets to shut down before it is forced. */
+    private static final long ORPHAN_GRACE_MS = 60_000L;
+
+    /**
+     * A server whose port closed while its JVM was still running.
+     *
+     * @param instance        the server
+     * @param portClosedSince when the launcher noticed the closed port
+     */
+    private record Lingering(ServerInstance instance, long portClosedSince) {
+    }
 
     private final List<ServerInstance> instances = new CopyOnWriteArrayList<>();
+    /** Servers whose port closed while their JVM is still running, and since when. */
+    private final List<Lingering> lingering = new CopyOnWriteArrayList<>();
+    /** Why the last start of a server failed, kept until it is started again - shown on the website. */
+    private final Map<String, String> failures = new ConcurrentHashMap<>();
+    /** One start, stop or kill of the same server at a time. */
+    private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
     /**
      * Servers somebody stopped on purpose - an admin, a restart of the network, the idle watchdog. A server
      * that is gone without being in here crashed, which is what the {@link AutostartWatchdog} asks.
@@ -44,6 +72,7 @@ public class ServerHandler {
         // the launcher hands out the ports; what the plugins send about them must not overwrite that
         ListenerAdapter.ServerName.claimPortAuthority();
         loadKnownServers();
+        endOrphans();
         startNewInstance(ListenerAdapter.ServerName.VELOCITY, ServerTemplate.PROXY, null, new FileType.PLUGIN[0]);
     }
 
@@ -61,6 +90,65 @@ public class ServerHandler {
             // uses 3000 for something else - is what the proxy and the server get
             ListenerAdapter.ServerName.of(name, port);
         }
+    }
+
+    /**
+     * Ends every server JVM that an earlier launcher run left behind, before anything is started: such a JVM
+     * holds its port and its world, and nothing of this run knows it. All of them are ended at once, so the
+     * launcher start waits for the slowest one only.
+     */
+    private void endOrphans() {
+        File[] directories = SERVERS_ROOT.listFiles(File::isDirectory);
+        if (directories == null) return;
+        List<Thread> enders = new ArrayList<>();
+        for (File directory : directories) {
+            Optional<ProcessHandle> orphan = new ServerProcess(directory).find();
+            if (orphan.isEmpty()) continue;
+            String server = directory.getName();
+            System.out.println(server + " still has a java process from an earlier launcher run (PID "
+                    + orphan.get().pid() + ") - ending it before the network starts.");
+            Thread ender = new Thread(() -> {
+                boolean forced = ServerProcess.end(orphan.get(), () -> runQuietly("tmux", "kill-session", "-t",
+                        "server-" + server), ORPHAN_GRACE_MS);
+                System.out.println("The leftover process of " + server + (forced ? " was forced to end." : " has ended."));
+            }, "end-orphan-" + server);
+            ender.start();
+            enders.add(ender);
+        }
+        for (Thread ender : enders) {
+            try {
+                ender.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private static void runQuietly(String... command) {
+        try {
+            new ProcessBuilder(command).redirectErrorStream(true).start().waitFor();
+        } catch (IOException e) {
+            // nothing to end
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * @param name a server
+     * @return the lock that keeps its start, stop and kill from running at the same time
+     */
+    private ReentrantLock lockFor(ListenerAdapter.ServerName name) {
+        return locks.computeIfAbsent(name.toString(), key -> new ReentrantLock());
+    }
+
+    /**
+     * @param name a server
+     * @return its directory
+     */
+    private static File directoryOf(ListenerAdapter.ServerName name) {
+        return new File(SERVERS_ROOT, name.toString());
     }
 
     /**
@@ -155,10 +243,35 @@ public class ServerHandler {
         if (name.isReserved() && name != ListenerAdapter.ServerName.VELOCITY) {
             throw new IllegalArgumentException("'" + name + "' is reserved and can not be used as a server name");
         }
+        // a start that waited behind a 60 second kill would block whoever asked, so a busy server refuses
+        ReentrantLock lock = lockFor(name);
+        if (!lock.tryLock()) {
+            throw new IllegalStateException(name + " is being started, stopped or killed right now - try again in a moment.");
+        }
+        try {
+            startLocked(name, allocatedMemoryMB, jarFile, plugins, template);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void startLocked(ListenerAdapter.ServerName name, int allocatedMemoryMB, FileType.SERVER jarFile,
+                             FileType.PLUGIN[] plugins, ServerTemplate template) throws Exception {
         updateInstances();
         if (doesInstanceExist(name)) {
             System.out.println("Server " + name + " is already running - ignoring the start request.");
             return;
+        }
+        // a JVM that is still saving holds the world; starting next to it is how SURVIVAL stayed down for days
+        OptionalLong running = livePid(name);
+        if (running.isPresent()) {
+            throw new IllegalStateException(name + " is still running as PID " + running.getAsLong()
+                    + ": its port is closed, but the process has not exited yet. It is killed if it does not exit"
+                    + " in time; start it again after that.");
+        }
+        if (jarFile == FileType.SERVER.PAPER && WorldLock.isHeld(directoryOf(name))) {
+            throw new IllegalStateException(name + ": its world is locked by another process ("
+                    + WorldLock.lockFile(directoryOf(name)).getPath() + ") - is an old server still running?");
         }
         assignPortIfNeeded(name);
         // a port another program holds is not a server that is starting: it would die on bind, and the
@@ -184,6 +297,7 @@ public class ServerHandler {
         // the slot this server was granted before it existed is now the server itself
         if (memoryWatch != null) memoryWatch.release(memory);
         instance.start();
+        failures.remove(name.toString());
         stoppedOnPurpose.remove(name.toString());
         rememberServer(name, memory, jarFile, template, resolved);
         announceRegistered(instance);
@@ -215,6 +329,16 @@ public class ServerHandler {
     }
 
     public ServerInstance stop(ListenerAdapter.ServerName name) {
+        ReentrantLock lock = lockFor(name);
+        lock.lock();
+        try {
+            return stopLocked(name);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private ServerInstance stopLocked(ListenerAdapter.ServerName name) {
         Optional<ServerInstance> first = instances.stream().filter(instance -> instance.getName().equals(name)).findFirst();
         if (first.isEmpty()) {
             throw new RuntimeException("Server with name " + name + " not found");
@@ -279,16 +403,172 @@ public class ServerHandler {
         return instances;
     }
 
+    /**
+     * Drops the servers that are no longer online. One whose JVM still runs is followed in the lingering list
+     * until it exits; a failed start is logged with its reason.
+     */
     public void updateInstances() {
+        long now = System.currentTimeMillis();
+        // the predicate runs under the list's lock, so a server is never handed over twice
         instances.removeIf(instance -> {
             try {
                 if (instance.isAlive()) return false;
-                // a server that just started needs a moment before it accepts connections
-                return !instance.isStarting();
             } catch (IOException e) {
                 return false;
             }
+            // a server that just started needs a moment before it accepts connections
+            if (instance.isStarting()) return false;
+            onLeft(instance, now);
+            return true;
         });
+    }
+
+    private void onLeft(ServerInstance instance, long now) {
+        String failure = instance.getFailure();
+        if (failure != null) {
+            failures.put(instance.getName().toString(), failure);
+            System.out.println(instance.getName() + " failed to start: " + failure);
+        }
+        OptionalLong pid = instance.getPid();
+        if (pid.isPresent()) {
+            lingering.add(new Lingering(instance, now));
+            System.out.println(instance.getName() + " closed its port, but its java process (PID " + pid.getAsLong()
+                    + ") is still running - waiting for it to exit.");
+        }
+    }
+
+    /**
+     * Looks at the servers whose port closed while their JVM was running: forgets those that exited, kills
+     * those that took too long. Called regularly by the {@link AutostartWatchdog}; a killed server that nobody
+     * stopped is then started again by it, like a crash.
+     */
+    public void sweepLingering() {
+        updateInstances();
+        long now = System.currentTimeMillis();
+        for (Lingering entry : lingering) {
+            ServerInstance instance = entry.instance();
+            if (!instance.isProcessRunning()) {
+                lingering.remove(entry);
+                System.out.println(instance.getName() + " has exited.");
+                continue;
+            }
+            LingerPolicy.Verdict verdict = LingerPolicy.judge(now, entry.portClosedSince(), instance.getStopRequestedAt());
+            if (verdict == LingerPolicy.Verdict.WAIT) continue;
+            System.out.println(verdict == LingerPolicy.Verdict.HUNG
+                    ? instance.getName() + " is hung: its port has been closed for " + LingerPolicy.HUNG_AFTER_MS / 60_000
+                    + " minutes and its java process is still running - killing it."
+                    : instance.getName() + " did not finish stopping within " + LingerPolicy.STOP_TIMEOUT_MS / 60_000
+                    + " minutes - killing it.");
+            ReentrantLock lock = lockFor(instance.getName());
+            lock.lock();
+            try {
+                instance.kill();
+            } finally {
+                lock.unlock();
+            }
+            lingering.remove(entry);
+        }
+    }
+
+    /**
+     * @param name a server
+     * @return the PID of its JVM - online, lingering, or left from an earlier launcher run - if one runs
+     */
+    private OptionalLong livePid(ListenerAdapter.ServerName name) {
+        for (ServerInstance instance : getProcesses()) {
+            if (!instance.getName().equals(name)) continue;
+            OptionalLong pid = instance.getPid();
+            if (pid.isPresent()) return pid;
+        }
+        Optional<ProcessHandle> orphan = new ServerProcess(directoryOf(name)).find();
+        return orphan.isPresent() ? OptionalLong.of(orphan.get().pid()) : OptionalLong.empty();
+    }
+
+    /**
+     * @param name a server
+     * @return whether any JVM of it still runs, including one that is only about to write its PID
+     */
+    public boolean hasLiveProcess(ListenerAdapter.ServerName name) {
+        for (ServerInstance instance : getProcesses()) {
+            if (instance.getName().equals(name) && instance.isProcessRunning()) return true;
+        }
+        return livePid(name).isPresent();
+    }
+
+    /**
+     * @param name a server
+     * @return whether its port is closed while its JVM is still running
+     */
+    public boolean isLingering(ListenerAdapter.ServerName name) {
+        return lingering.stream().anyMatch(entry -> entry.instance().getName().equals(name));
+    }
+
+    /**
+     * @param name a server
+     * @return why its last start failed, or {@code null}
+     */
+    public String getFailure(ListenerAdapter.ServerName name) {
+        return failures.get(name.toString());
+    }
+
+    /**
+     * @return every server with a JVM the launcher follows: online, starting, and lingering
+     */
+    public List<ServerInstance> getProcesses() {
+        List<ServerInstance> all = new ArrayList<>(instances);
+        for (Lingering entry : lingering) {
+            if (!all.contains(entry.instance())) all.add(entry.instance());
+        }
+        return all;
+    }
+
+    /**
+     * Waits until a server is offline and its JVM has exited - a closed port is not enough, the world is
+     * only free once the process is gone.
+     *
+     * @param name      the server
+     * @param timeoutMs how long to wait at most
+     * @return whether it is gone
+     */
+    public boolean awaitExit(ListenerAdapter.ServerName name, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (doesInstanceExist(name) || hasLiveProcess(name)) {
+            if (System.currentTimeMillis() > deadline) return false;
+            try {
+                Thread.sleep(1000L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Ends a server's JVM the hard way, wherever the launcher has it - online, lingering or left over.
+     *
+     * @param name the server
+     */
+    public void killServer(ListenerAdapter.ServerName name) {
+        ReentrantLock lock = lockFor(name);
+        lock.lock();
+        try {
+            boolean found = false;
+            for (ServerInstance instance : getProcesses()) {
+                if (!instance.getName().equals(name)) continue;
+                instance.kill();
+                found = true;
+            }
+            if (!found) {
+                Optional<ProcessHandle> orphan = new ServerProcess(directoryOf(name)).find();
+                orphan.ifPresent(process -> ServerProcess.end(process,
+                        () -> runQuietly("tmux", "kill-session", "-t", "server-" + name), ORPHAN_GRACE_MS));
+            }
+            instances.removeIf(instance -> instance.getName().equals(name));
+            lingering.removeIf(entry -> entry.instance().getName().equals(name));
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
