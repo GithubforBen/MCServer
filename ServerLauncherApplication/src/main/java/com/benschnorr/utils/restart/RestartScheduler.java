@@ -8,6 +8,7 @@ import com.benschnorr.communication.events.restart.RestartUpdatedEvent;
 import com.benschnorr.communication.events.restart.ScheduleRestartEvent;
 import com.benschnorr.types.restart.RestartMode;
 import com.benschnorr.types.restart.RestartStatus;
+import com.benschnorr.utils.server.ServerHandler;
 import com.benschnorr.utils.server.ServerInstance;
 
 import java.io.File;
@@ -148,10 +149,12 @@ public class RestartScheduler {
         announce(true);
         sleep(KICK_GRACE_MS);
 
-        // the list is taken before anything stops: the handler forgets a server the moment its port closes,
-        // which is long before it has finished saving
-        List<ServerInstance> running = new ArrayList<>(Main.getInstance().getServerHandler().getInstances());
-        for (ServerInstance instance : running) {
+        // the list is taken before anything stops, and it includes servers whose port is already closed but
+        // whose JVM still runs: on 2026-11-30 such a server was left out and outlived the restart
+        ServerHandler handler = Main.getInstance().getServerHandler();
+        List<ServerInstance> online = new ArrayList<>(handler.getInstances());
+        List<ServerInstance> running = handler.getProcesses();
+        for (ServerInstance instance : online) {
             try {
                 instance.stop();
             } catch (IOException e) {
