@@ -5,7 +5,7 @@ description: "Warum der Launcher jede Server-JVM über ihre PID verfolgt, hänge
 status: draft
 spec: openspec/specs/server-lifecycle/spec.md
 resource: ../../openspec/specs/server-lifecycle/spec.md
-change: 2026-12-03-server-lifecycle
+change: 2026-12-05-server-lifecycle-unrecorded-jvm
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T18:48:48+01:00 }
 sources:
   - id: process
@@ -18,6 +18,8 @@ sources:
     resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/proposal.md
   - id: design-2026-12-03-server-lifecycle
     resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/design.md
+  - id: proposal-2026-12-05-server-lifecycle-unrecorded-jvm
+    resource: ../../openspec/changes/archive/2026-12-05-server-lifecycle-unrecorded-jvm/proposal.md
 ---
 
 # Why
