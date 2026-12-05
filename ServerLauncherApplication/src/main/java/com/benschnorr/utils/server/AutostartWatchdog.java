@@ -7,19 +7,25 @@ import com.benschnorr.types.ServerTemplate;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Brings the servers in {@code autostart} back after a crash.
+ * Brings the servers in {@code autostart} and the proxy back after a crash.
  * <p>
  * The lobby and survival are the network: with either of them gone, everybody who joins lands nowhere or
  * loses their world until somebody notices and starts it by hand - and a crash at night is noticed in the
  * morning. So a server from that list that is gone without anybody having stopped it is started again.
+ * The proxy is watched always: without it nobody gets in at all, as on 2026-12-05.
  * <p>
  * Not forever: a server that dies right after every start has something wrong with it that a fourth start
  * does not fix, and restarting it in a loop only hides that. After {@link #MAX_RESTARTS} starts within
@@ -60,7 +66,7 @@ public class AutostartWatchdog {
         try {
             servers.sweepLingering();
             YamlConfiguration config = Main.getInstance().getConfiguration().getConfig();
-            for (String raw : config.getStringList("autostart")) {
+            for (String raw : watchedNames(config.getStringList("autostart"))) {
                 ListenerAdapter.ServerName name;
                 try {
                     name = ListenerAdapter.ServerName.valueOf(raw);
@@ -79,6 +85,24 @@ public class AutostartWatchdog {
         }
     }
 
+    /**
+     * The servers the watchdog brings back: those under {@code autostart} and always the proxy, without
+     * which nobody can join at all - it is started with the network and is no {@code autostart} entry.
+     * see knowledge: /decisions/proxy-always-brought-back.md
+     *
+     * @param autostart the {@code autostart} entries from the config
+     * @return the names to watch, the proxy first and each name once
+     */
+    static List<String> watchedNames(List<String> autostart) {
+        Set<String> names = new LinkedHashSet<>();
+        names.add(ListenerAdapter.ServerName.VELOCITY.toString());
+        for (String entry : autostart) {
+            if (entry == null || entry.isBlank()) continue;
+            names.add(entry.trim().toUpperCase(Locale.ROOT));
+        }
+        return new ArrayList<>(names);
+    }
+
     private void bringBack(ListenerAdapter.ServerName name, YamlConfiguration config) {
         long now = System.currentTimeMillis();
         Deque<Long> recent = restarts.computeIfAbsent(name.toString(), key -> new ArrayDeque<>());
@@ -93,7 +117,10 @@ public class AutostartWatchdog {
         }
         recent.addLast(now);
         System.out.println(name + " is gone without having been stopped - starting it again.");
-        ServerTemplate template = ServerTemplate.forServerName(name.toString());
+        // by its name the proxy would pass for an event server
+        ServerTemplate template = name == ListenerAdapter.ServerName.VELOCITY
+                ? ServerTemplate.PROXY
+                : ServerTemplate.forServerName(name.toString());
         int memory = config.getInt("servers." + name + ".memory", template.getDefaultMemoryMB());
         try {
             servers.startNewInstance(name, template, memory, new FileType.PLUGIN[0]);

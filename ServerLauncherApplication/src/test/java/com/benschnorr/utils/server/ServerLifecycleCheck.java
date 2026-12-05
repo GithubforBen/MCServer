@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 
 /**
  * Checks the pieces the launcher uses to follow a server's JVM: finding it by its PID file and ending it.
@@ -30,6 +31,7 @@ public final class ServerLifecycleCheck {
         lingering();
         proxyBindAddress();
         proxyProbe();
+        watchedByTheWatchdog();
 
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -225,6 +227,18 @@ public final class ServerLifecycleCheck {
             closed = gone.getLocalPort();
         }
         check("a closed port is closed", !ServerInstance.isPortOpen("127.0.0.1", closed));
+    }
+
+    // spec: server-lifecycle#proxy-killed-as-hung-comes-back
+    private static void watchedByTheWatchdog() {
+        check("the proxy is watched without an autostart entry",
+                AutostartWatchdog.watchedNames(List.of("LOBBY", "SURVIVAL")).equals(List.of("VELOCITY", "LOBBY", "SURVIVAL")));
+        check("the proxy is watched with no autostart at all",
+                AutostartWatchdog.watchedNames(List.of()).equals(List.of("VELOCITY")));
+        check("the proxy is watched once when it is listed too",
+                AutostartWatchdog.watchedNames(List.of("LOBBY", "velocity")).equals(List.of("VELOCITY", "LOBBY")));
+        check("blank entries are skipped",
+                AutostartWatchdog.watchedNames(java.util.Arrays.asList("", null, " LOBBY ")).equals(List.of("VELOCITY", "LOBBY")));
     }
 
     private static String probeHostFor(File toml, String content) throws Exception {
