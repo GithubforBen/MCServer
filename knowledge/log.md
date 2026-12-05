@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-06
+
+* **Change**: 2026-12-06-proxy-probe-and-autostart: created 2, updated 3, deprecated 0
+
 ## 2026-12-05
 
 * **Change**: 2026-12-05-server-lifecycle-unrecorded-jvm: created 0, updated 3, deprecated 0

@@ -13,6 +13,6 @@
   * Referenced from code: Survival/src/main/java/com/benschnorr/survival/featrues/lab/upgrade/LabFuel.java:17
   * Referenced from code: Survival/src/main/java/com/benschnorr/survival/featrues/lab/upgrade/LabUpgradeReader.java:14
   * Referenced from code: Survival/src/main/java/com/benschnorr/survival/featrues/lab/upgrade/LabUpgrades.java:8
-* [Server-Lebenszyklus im Launcher](server-lifecycle.md) - Warum der Launcher jede Server-JVM über ihre PID verfolgt, hängende Prozesse beendet und Starts in gesperrte Welten verweigert.
+* [Server-Lebenszyklus im Launcher](server-lifecycle.md) - Warum der Launcher Server-JVMs über ihre PID verfolgt, Hänger beendet, gesperrte Welten nicht startet und den Proxy an seiner Bind-Adresse prüft.
 * [Shop-Rückkauf](shop-buyback.md) - Warum Händler ankaufen können und warum das aus der Teamkasse statt aus neuen Bits kommt.
 * [Shop-Skin](shop-skin.md) - Warum Händler einen Spieler-Skin tragen können und warum sie dafür ein Mannequin werden.

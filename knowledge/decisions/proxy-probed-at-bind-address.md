@@ -4,13 +4,13 @@ title: "Der Proxy wird an seiner Bind-Adresse geprüft"
 description: Der Launcher prüft Velocity am Host der bind-Zeile in velocity.toml; abgelehnt getIp() bei jeder Prüfung und die Adresse nur beim Konfigurieren merken.
 status: draft
 decision: accepted
-change: proxy-probe-and-autostart
+change: 2026-12-06-proxy-probe-and-autostart
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T00:13:07+01:00 }
 sources:
   - id: brief
-    resource: ../../openspec/changes/proxy-probe-and-autostart/brief.md
+    resource: ../../openspec/changes/archive/2026-12-06-proxy-probe-and-autostart/brief.md
   - id: design
-    resource: ../../openspec/changes/proxy-probe-and-autostart/design.md
+    resource: ../../openspec/changes/archive/2026-12-06-proxy-probe-and-autostart/design.md
   - id: address
     resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ProxyAddress.java
   - id: instance

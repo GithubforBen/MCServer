@@ -4,11 +4,11 @@ title: "Der Proxy kommt immer zurück"
 description: Der Autostart-Watchdog bringt Velocity immer zurück, mit dem Limit der autostart-Server; abgelehnt ein autostart-Eintrag für VELOCITY.
 status: draft
 decision: accepted
-change: proxy-probe-and-autostart
+change: 2026-12-06-proxy-probe-and-autostart
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T00:13:07+01:00 }
 sources:
   - id: brief
-    resource: ../../openspec/changes/proxy-probe-and-autostart/brief.md
+    resource: ../../openspec/changes/archive/2026-12-06-proxy-probe-and-autostart/brief.md
   - id: watchdog
     resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/AutostartWatchdog.java
 ---

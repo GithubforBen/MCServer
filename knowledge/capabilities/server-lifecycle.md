@@ -5,7 +5,7 @@ description: "Warum der Launcher Server-JVMs über ihre PID verfolgt, Hänger be
 status: draft
 spec: openspec/specs/server-lifecycle/spec.md
 resource: ../../openspec/specs/server-lifecycle/spec.md
-change: proxy-probe-and-autostart
+change: 2026-12-06-proxy-probe-and-autostart
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T18:48:48+01:00 }
 sources:
   - id: process
@@ -22,10 +22,14 @@ sources:
     resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ProxyAddress.java
   - id: watchdog
     resource: ../../ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/AutostartWatchdog.java
-  - id: proposal-proxy-probe-and-autostart
-    resource: ../../openspec/changes/proxy-probe-and-autostart/proposal.md
+  - id: proposal-2026-12-06-proxy-probe-and-autostart
+    resource: ../../openspec/changes/archive/2026-12-06-proxy-probe-and-autostart/proposal.md
   - id: proposal-2026-12-05-server-lifecycle-unrecorded-jvm
     resource: ../../openspec/changes/archive/2026-12-05-server-lifecycle-unrecorded-jvm/proposal.md
+  - id: proposal-2026-12-06-proxy-probe-and-autostart
+    resource: ../../openspec/changes/archive/2026-12-06-proxy-probe-and-autostart/proposal.md
+  - id: design-2026-12-06-proxy-probe-and-autostart
+    resource: ../../openspec/changes/archive/2026-12-06-proxy-probe-and-autostart/design.md
 ---
 
 # Why
