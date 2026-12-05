@@ -1,6 +1,9 @@
 package com.benschnorr.utils.server;
 
 import java.io.File;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +29,7 @@ public final class ServerLifecycleCheck {
         worldLock();
         lingering();
         proxyBindAddress();
+        proxyProbe();
 
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -203,6 +207,24 @@ public final class ServerLifecycleCheck {
         check("a key that only starts with bind is no bind line",
                 probeHostFor(toml, "bind-extra = \"10.0.0.1:1\"\nbind = \"10.0.0.2:25565\"").equals("10.0.0.2"));
         check("an unquoted value with a comment", probeHostFor(toml, "bind = 10.0.0.3:25565 # x").equals("10.0.0.3"));
+    }
+
+    // spec: server-lifecycle#proxy-bound-to-a-fixed-address-stays-up
+    private static void proxyProbe() throws Exception {
+        // the 2026-12-05 case: the proxy listens on one address only, which is not loopback
+        try (ServerSocket listener = new ServerSocket()) {
+            listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.2"), 0));
+            int port = listener.getLocalPort();
+            File toml = new File(Files.createTempDirectory("VELOCITY").toFile(), "velocity.toml");
+            String host = probeHostFor(toml, "bind = \"127.0.0.2:" + port + "\"");
+            check("a proxy on a fixed address is reached there", ServerInstance.isPortOpen(host, port));
+            check("and is not reached on loopback", !ServerInstance.isPortOpen("127.0.0.1", port));
+        }
+        int closed;
+        try (ServerSocket gone = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            closed = gone.getLocalPort();
+        }
+        check("a closed port is closed", !ServerInstance.isPortOpen("127.0.0.1", closed));
     }
 
     private static String probeHostFor(File toml, String content) throws Exception {
