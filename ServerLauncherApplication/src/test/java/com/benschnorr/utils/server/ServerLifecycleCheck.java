@@ -16,11 +16,12 @@ public final class ServerLifecycleCheck {
     private static int passed;
 
     public static void main(String[] args) throws Exception {
-        if (args.length == 1) {
+        if (args.length >= 1) {
             holdLock(args[0]);
             return;
         }
         processMatching();
+        unrecordedProcess();
         endingProcesses();
         worldLock();
         lingering();
@@ -66,6 +67,52 @@ public final class ServerLifecycleCheck {
         check("unknown working directory falls back to the command line",
                 ServerProcess.matches("java -jar paper.jar", null, server.toPath()));
         check("no command line, no match", !ServerProcess.matches(null, server.toPath(), server.toPath()));
+    }
+
+    // spec: server-lifecycle#process-without-a-recorded-id
+    // spec: server-lifecycle#java-process-of-another-directory-without-a-recorded-id
+    // spec: server-lifecycle#launcher-restarts-while-a-pre-update-server-process-survived
+    private static void unrecordedProcess() throws Exception {
+        File server = Files.createTempDirectory("SURVIVAL").toFile();
+        File elsewhere = Files.createTempDirectory("LOBBY").toFile();
+        ServerProcess tracked = new ServerProcess(server);
+        File lock = new File(server, "world/session.lock");
+        lock.getParentFile().mkdirs();
+        Files.writeString(lock.toPath(), "☃");
+
+        // a JVM of another server: right kind of process, wrong directory
+        Process other = holder(elsewhere, new File(elsewhere, "other.lock"));
+        check("a java -jar elsewhere is not the server", tracked.find().isEmpty());
+        other.destroyForcibly().waitFor();
+
+        // the 2026-12-05 case: a JVM from the launcher before PID files holds the world, no .server.pid
+        Process old = holder(server, lock);
+        check("the unrecorded JVM holds the world", WorldLock.isHeld(server));
+        check("no PID file", !tracked.isRecorded());
+        check("the JVM in the server directory is found without a PID file",
+                tracked.find().map(ProcessHandle::pid).orElse(-1L) == old.pid());
+        Files.writeString(new File(server, ServerProcess.PID_FILE).toPath(), "999999999");
+        check("a stale PID file does not hide it",
+                tracked.find().map(ProcessHandle::pid).orElse(-1L) == old.pid());
+        boolean forced = ServerProcess.end(tracked.find().orElseThrow(), () -> { }, 2_000L);
+        check("it can be ended", !old.isAlive() && !forced);
+        check("and the world is free afterwards", !WorldLock.isHeld(server));
+        check("nothing is found once it is gone", tracked.find().isEmpty());
+
+        check("a shell is no java", !ServerProcess.isJava("/bin/sh"));
+        check("a java binary is java", ServerProcess.isJava("/usr/lib/jvm/java-25/bin/java"));
+        check("an unknown binary is no java", !ServerProcess.isJava(null));
+    }
+
+    /** Starts a second JVM in the given directory that holds the lock file, with {@code -jar} on its command line. */
+    private static Process holder(File directory, File lock) throws Exception {
+        if (!lock.exists()) Files.writeString(lock.toPath(), "☃");
+        String javaBinary = ProcessHandle.current().info().command().orElse("java");
+        Process process = new ProcessBuilder(javaBinary, "-cp", System.getProperty("java.class.path"),
+                ServerLifecycleCheck.class.getName(), lock.getAbsolutePath(), "-jar").directory(directory).start();
+        String said = new String(process.getInputStream().readNBytes(6));
+        check("the second JVM took the lock", "locked".equals(said));
+        return process;
     }
 
     // spec: server-lifecycle#process-ignores-the-request-to-shut-down

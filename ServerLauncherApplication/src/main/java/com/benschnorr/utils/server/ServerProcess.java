@@ -79,15 +79,55 @@ public final class ServerProcess {
     }
 
     /**
-     * @return the live JVM of this server, empty when it is gone or the PID now belongs to something else
+     * @return the live JVM of this server - by its PID file, else by its working directory - empty when none runs
      */
     public Optional<ProcessHandle> find() {
         OptionalLong pid = recordedPid();
-        if (pid.isEmpty()) return Optional.empty();
-        return ProcessHandle.of(pid.getAsLong())
+        if (pid.isPresent()) {
+            Optional<ProcessHandle> recorded = ProcessHandle.of(pid.getAsLong())
+                    .filter(ProcessHandle::isAlive)
+                    .filter(process -> matches(process.info().commandLine().orElse(null),
+                            workingDirectory(process.pid()), directory.toPath()));
+            if (recorded.isPresent()) return recorded;
+        }
+        return findUnrecorded();
+    }
+
+    /**
+     * A JVM started before the launcher wrote PID files - or whose file is gone - is still this server's when
+     * it runs {@code java -jar} in the server directory. Stricter than {@link #matches}: an unreadable working
+     * directory says nothing here, or any java process would do.
+     * see knowledge: /decisions/server-process-tracked-by-pid.md
+     *
+     * @return the live JVM running in this server's directory, empty when there is none
+     */
+    Optional<ProcessHandle> findUnrecorded() {
+        Path own;
+        try {
+            own = directory.toPath().toRealPath();
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+        long self = ProcessHandle.current().pid();
+        return ProcessHandle.allProcesses()
+                .filter(process -> process.pid() != self)
+                .filter(process -> isJava(process.info().command().orElse(null)))
+                .filter(process -> {
+                    Path cwd = workingDirectory(process.pid());
+                    return cwd != null && matches(process.info().commandLine().orElse(null), cwd, own);
+                })
                 .filter(ProcessHandle::isAlive)
-                .filter(process -> matches(process.info().commandLine().orElse(null),
-                        workingDirectory(process.pid()), directory.toPath()));
+                .findFirst();
+    }
+
+    /**
+     * @param command a process's executable, {@code null} when unknown
+     * @return whether it is a java binary - not the shell that is about to exec one
+     */
+    static boolean isJava(String command) {
+        if (command == null) return false;
+        Path name = Path.of(command).getFileName();
+        return name != null && name.toString().equals("java");
     }
 
     private File pidFile() {
