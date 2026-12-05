@@ -19,7 +19,7 @@ Der Launcher (`com.benschnorr.Main`) läuft außerhalb der Minecraft-Server und 
 
 Dazu kommen Discord-Bot, Admin-Website, Tickets, Lotto und der Ablauf von `/neustart`, der bei `update` auch `git pull` und den Build ausführt.
 
-Jede Server-JVM verfolgt er über ihre PID in `servers/<NAME>/.server.pid`. Server mit geschlossenem Port und lebender JVM verfolgt er weiter und beendet sie, wenn sie hängen; Starts in eine gesperrte Welt verweigert er. Siehe [Server-Lebenszyklus](/capabilities/server-lifecycle.md).
+Jede Server-JVM verfolgt er über ihre PID in `servers/<NAME>/.server.pid`. Server mit geschlossenem Port und lebender JVM verfolgt er weiter und beendet sie, wenn sie hängen; Starts in eine gesperrte Welt verweigert er. Den Port des Proxys prüft er an dessen `bind`-Adresse aus `velocity.toml`, die der Paper-Server an `127.0.0.1`. Der Autostart-Watchdog bringt die Server aus `autostart` und immer auch den Proxy nach einem Absturz oder Kill zurück. Siehe [Server-Lebenszyklus](/capabilities/server-lifecycle.md).
 
 # Interfaces
 

@@ -2,6 +2,11 @@
 
 * [Bedwars: eine Arena pro Server, Phasen als Klassen, Addons nur über Events](bedwars-foundations.md) - Die Grundentscheidungen des Bedwars-Plugins, auf denen Rundenablauf und Addons aufbauen.
 * [Das Labor bleibt ein Zusatz](lab-is-an-addon.md) - Das Labor bleibt ein vanilla-naher Zusatz auf Survival; Razzien und neue Bits wurden verworfen.
+* [Der Proxy kommt immer zurück](proxy-always-brought-back.md) - Der Autostart-Watchdog bringt Velocity immer zurück, mit dem Limit der autostart-Server; abgelehnt ein autostart-Eintrag für VELOCITY.
+  * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/AutostartWatchdog.java:91
+* [Der Proxy wird an seiner Bind-Adresse geprüft](proxy-probed-at-bind-address.md) - Der Launcher prüft Velocity am Host der bind-Zeile in velocity.toml; abgelehnt getIp() bei jeder Prüfung und die Adresse nur beim Konfigurieren merken.
+  * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ProxyAddress.java:13
+  * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerInstance.java:346
 * [Eigener Tick für Zuckerrohr, sonst Vanilla-Brauen](lab-brewing-engine.md) - Zuckerrohr braut mit eigenem Tick auf leeren Slots, alles andere läuft auf dem Vanilla-Brauen.
   * Referenced from code: Survival/src/main/java/com/benschnorr/survival/featrues/lab/brew/BrewState.java:7
   * Referenced from code: Survival/src/main/java/com/benschnorr/survival/featrues/lab/brew/LabArrow.java:24

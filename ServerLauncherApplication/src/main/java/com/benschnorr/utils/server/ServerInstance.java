@@ -342,17 +342,29 @@ public class ServerInstance {
     public boolean isAlive() throws IOException {
         int port = name.isJoinable() ? name.getPort() : PROXY_PORT;
         if (!name.isJoinable() && jarFile != FileType.SERVER.VELOCITY) return isStarting();
-        Socket socket = SocketFactory.getDefault().createSocket();
-        boolean reachable = true;
-        try {
-            socket.setSoTimeout(5000);
-            socket.connect(new InetSocketAddress("127.0.0.1", port), 2000);
-            socket.close();
-        } catch (Exception e) {
-            reachable = false;
-        }
+        // the proxy listens where velocity.toml says, which is not loopback once server-ip is set
+        // see knowledge: /decisions/proxy-probed-at-bind-address.md
+        String host = jarFile == FileType.SERVER.VELOCITY
+                ? ProxyAddress.probeHost(new File(directory, "velocity.toml"))
+                : ProxyAddress.LOOPBACK;
+        boolean reachable = isPortOpen(host, port);
         progress.onProbed(reachable);
         return reachable;
+    }
+
+    /**
+     * @param host where to connect
+     * @param port the port
+     * @return whether something accepts a connection there within two seconds
+     */
+    static boolean isPortOpen(String host, int port) {
+        try (Socket socket = SocketFactory.getDefault().createSocket()) {
+            socket.setSoTimeout(5000);
+            socket.connect(new InetSocketAddress(host, port), 2000);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

@@ -179,6 +179,11 @@ auch ihre tmux-Sitzung; die Ausgabe steht weiter in `logs/latest.log` und `conso
   Danach beendet der Launcher ihn: tmux-Hangup, SIGTERM und nach 60 Sekunden SIGKILL. Ein Server aus
   `autostart` wird anschließend vom Autostart-Watchdog wieder gestartet (zählt zum Limit von 3 Starts in
   30 Minuten).
+- **Proxy:** Velocity wird dort geprüft, wo es laut `bind` in `servers/VELOCITY/velocity.toml` lauscht
+  (`0.0.0.0`, `::` oder keine Angabe: `127.0.0.1`), nicht fest an `127.0.0.1`. Am 05.12.2026 lauschte es auf
+  dem Server nur auf `server-ip`, wurde deshalb als hängend beendet, und niemand kam acht Stunden lang rein.
+  Seitdem bringt der Autostart-Watchdog Velocity auch ohne Eintrag in `autostart` zurück, wenn es weg ist,
+  ohne gestoppt worden zu sein (gleiches Limit: 3 Starts in 30 Minuten).
 - **Gesperrte Welt:** hält irgendein Prozess `<level-name>/session.lock`, wird der Start mit genau diesem
   Grund verweigert, statt in die Sperre zu laufen.
 - **Ehrlicher Status:** die Konsole sagt „launched“ und erst nach `Done (` „is up“. Ein gescheiterter Start
@@ -189,6 +194,9 @@ auch ihre tmux-Sitzung; die Ausgabe steht weiter in `logs/latest.log` und `conso
 Geprüft durch `ServerLifecycleCheck`, `StartupProgressCheck` und `testing/server-lifecycle/hung-jvm.sh`
 (stellt den Hänger vom 30.11.2026 mit tmux nach); was einen laufenden Launcher braucht, steht in
 `testing/server-lifecycle/recipe.sh`.
+`ServerLifecycleCheck` mit kurzem, absolutem Klassenpfad starten (`ServerLauncherApplication/target/classes`,
+`…/test-classes` und `CommonCode/target/classes`): Java liest die Kommandozeile fremder Prozesse nur bis 4 KB,
+mit dem ganzen Maven-Klassenpfad fällt das `-jar` der Test-JVMs weg, und die Prozesssuche schlägt fehl.
 
 ## API
 

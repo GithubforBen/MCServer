@@ -1,10 +1,14 @@
 package com.benschnorr.utils.server;
 
 import java.io.File;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 
 /**
  * Checks the pieces the launcher uses to follow a server's JVM: finding it by its PID file and ending it.
@@ -25,6 +29,9 @@ public final class ServerLifecycleCheck {
         endingProcesses();
         worldLock();
         lingering();
+        proxyBindAddress();
+        proxyProbe();
+        watchedByTheWatchdog();
 
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -183,6 +190,60 @@ public final class ServerLifecycleCheck {
                 LingerPolicy.judge(closed + 3 * minute + 1, closed, closed) == LingerPolicy.Verdict.STOP_TIMED_OUT);
         check("the stop counts from when it was requested",
                 LingerPolicy.judge(closed + 4 * minute, closed, closed + 2 * minute) == LingerPolicy.Verdict.WAIT);
+    }
+
+    // spec: server-lifecycle#proxy-bound-to-all-addresses
+    // spec: server-lifecycle#bind-address-cannot-be-read
+    private static void proxyBindAddress() throws Exception {
+        File proxy = Files.createTempDirectory("VELOCITY").toFile();
+        File toml = new File(proxy, "velocity.toml");
+        check("no velocity.toml is probed on loopback", ProxyAddress.probeHost(toml).equals("127.0.0.1"));
+        check("a fixed address is probed there", probeHostFor(toml, "bind = \"179.61.251.18:25565\"").equals("179.61.251.18"));
+        check("all addresses are probed on loopback", probeHostFor(toml, "bind = \"0.0.0.0:25565\"").equals("127.0.0.1"));
+        check("all v6 addresses are probed on loopback", probeHostFor(toml, "bind = \"[::]:25565\"").equals("127.0.0.1"));
+        check("a v6 address is probed there", probeHostFor(toml, "bind = \"[2001:db8::1]:25565\"").equals("2001:db8::1"));
+        check("an empty host is probed on loopback", probeHostFor(toml, "bind = \":25565\"").equals("127.0.0.1"));
+        check("a host name is probed by name", probeHostFor(toml, "bind = \"localhost:25565\"").equals("localhost"));
+        check("no bind line is probed on loopback",
+                probeHostFor(toml, "player-info-forwarding-mode = \"modern\"").equals("127.0.0.1"));
+        check("a key that only starts with bind is no bind line",
+                probeHostFor(toml, "bind-extra = \"10.0.0.1:1\"\nbind = \"10.0.0.2:25565\"").equals("10.0.0.2"));
+        check("an unquoted value with a comment", probeHostFor(toml, "bind = 10.0.0.3:25565 # x").equals("10.0.0.3"));
+    }
+
+    // spec: server-lifecycle#proxy-bound-to-a-fixed-address-stays-up
+    private static void proxyProbe() throws Exception {
+        // the 2026-12-05 case: the proxy listens on one address only, which is not loopback
+        try (ServerSocket listener = new ServerSocket()) {
+            listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.2"), 0));
+            int port = listener.getLocalPort();
+            File toml = new File(Files.createTempDirectory("VELOCITY").toFile(), "velocity.toml");
+            String host = probeHostFor(toml, "bind = \"127.0.0.2:" + port + "\"");
+            check("a proxy on a fixed address is reached there", ServerInstance.isPortOpen(host, port));
+            check("and is not reached on loopback", !ServerInstance.isPortOpen("127.0.0.1", port));
+        }
+        int closed;
+        try (ServerSocket gone = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            closed = gone.getLocalPort();
+        }
+        check("a closed port is closed", !ServerInstance.isPortOpen("127.0.0.1", closed));
+    }
+
+    // spec: server-lifecycle#proxy-killed-as-hung-comes-back
+    private static void watchedByTheWatchdog() {
+        check("the proxy is watched without an autostart entry",
+                AutostartWatchdog.watchedNames(List.of("LOBBY", "SURVIVAL")).equals(List.of("VELOCITY", "LOBBY", "SURVIVAL")));
+        check("the proxy is watched with no autostart at all",
+                AutostartWatchdog.watchedNames(List.of()).equals(List.of("VELOCITY")));
+        check("the proxy is watched once when it is listed too",
+                AutostartWatchdog.watchedNames(List.of("LOBBY", "velocity")).equals(List.of("VELOCITY", "LOBBY")));
+        check("blank entries are skipped",
+                AutostartWatchdog.watchedNames(java.util.Arrays.asList("", null, " LOBBY ")).equals(List.of("VELOCITY", "LOBBY")));
+    }
+
+    private static String probeHostFor(File toml, String content) throws Exception {
+        Files.writeString(toml.toPath(), "config-version = \"2.9\"\n" + content + "\n");
+        return ProxyAddress.probeHost(toml);
     }
 
     /** Runs in a second JVM: holds the lock on the given file until it is killed. */
