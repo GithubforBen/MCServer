@@ -29,5 +29,5 @@ scenarios: []
 agent: knowledge-curator
 ```
 
-- [ ] 2.1 Update the PID decision and the hung-server runbook for JVMs without `.server.pid`
+- [x] 2.1 Update the PID decision and the hung-server runbook for JVMs without `.server.pid`
   - Done when: `node scripts/specfold.mjs validate` passes

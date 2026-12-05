@@ -14,7 +14,7 @@ sources:
 
 # When to use
 
-Ein Server startet nicht, sein Log endet mit `session.lock: already locked`, oder die Website zeigt ihn lange als „fährt herunter …“. Seit dem Change `server-lifecycle` beendet der Launcher hängende JVMs nach 2 bzw. 3 Minuten selbst; dieses Runbook ist für den Fall, dass das nicht greift, etwa bei einer JVM, die noch vom alten Launcher ohne `.server.pid` gestartet wurde.
+Ein Server startet nicht, sein Log endet mit `session.lock: already locked`, oder die Website zeigt ihn lange als „fährt herunter …“. Seit dem Change `server-lifecycle` beendet der Launcher hängende JVMs nach 2 bzw. 3 Minuten selbst; seit `server-lifecycle-unrecorded-jvm` findet er auch JVMs ohne `.server.pid` über ihr Arbeitsverzeichnis und beendet sie beim Launcher-Start. Dieses Runbook ist für den Fall, dass das nicht greift, etwa weil `/proc/<pid>/cwd` der JVM für den Launcher-Benutzer nicht lesbar ist (andere Benutzer).
 
 # Steps
 
