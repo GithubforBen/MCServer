@@ -81,7 +81,25 @@ SERVER-LIFECYCLE - Schritte zum Abgehen (nichts davon wurde automatisch geprueft
    Erwartet: eine Antwort "wird gestartet", die andere "is being started, stopped or killed right now" oder
    "laeuft bereits"; genau eine JVM von TEST (ps), kein LockException im Log.
 
-11. Aufraeumen
+11. Proxy an fester Adresse wird nicht als haengend beendet
+   # spec: server-lifecycle#proxy-bound-to-a-fixed-address-stays-up
+   Der Fall vom 05.12.2026: Velocity lauschte nur auf server-ip, der Launcher pruefte 127.0.0.1 und beendete
+   es nach 2 Minuten. Launcher stoppen (Strg-C in "server"), in main-config.yml running-mode: PUBLIC und
+   server-ip: 127.0.0.2 setzen, Launcher starten. grep bind servers/VELOCITY/velocity.toml -> "127.0.0.2:25565",
+   ss -ltn | grep 25565 -> nur 127.0.0.2. Mindestens 3 Minuten warten: in der Konsole kein "VELOCITY closed its
+   port" und kein "VELOCITY is hung", Velocity laeuft weiter (ps). Danach die alten Werte zuruecksetzen.
+
+12. Proxy kommt von selbst zurueck
+   # spec: server-lifecycle#proxy-killed-as-hung-comes-back
+   # spec: server-lifecycle#proxy-keeps-dying
+   # spec: server-lifecycle#proxy-stopped-on-purpose
+   VELOCITY steht nicht in autostart. kill -9 $(cat servers/VELOCITY/.server.pid). Beim naechsten Watchdog-Lauf
+   (spaetestens 30 s): "VELOCITY is gone without having been stopped - starting it again.", Port 25565 wieder
+   offen. Das dreimal innerhalb von 30 Minuten -> beim vierten Mal "VELOCITY crashed 3 times in 30 minutes - it
+   is left down until somebody starts it." und kein Start. Velocity ueber die Website starten, dann ueber die
+   Website stoppen -> der Watchdog startet es nicht wieder; danach wieder anschalten.
+
+13. Aufraeumen
    TEST ueber die Website ausschalten.
 TXT
 exit 2
