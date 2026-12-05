@@ -25,6 +25,7 @@ public final class ServerLifecycleCheck {
         endingProcesses();
         worldLock();
         lingering();
+        proxyBindAddress();
 
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -183,6 +184,30 @@ public final class ServerLifecycleCheck {
                 LingerPolicy.judge(closed + 3 * minute + 1, closed, closed) == LingerPolicy.Verdict.STOP_TIMED_OUT);
         check("the stop counts from when it was requested",
                 LingerPolicy.judge(closed + 4 * minute, closed, closed + 2 * minute) == LingerPolicy.Verdict.WAIT);
+    }
+
+    // spec: server-lifecycle#proxy-bound-to-all-addresses
+    // spec: server-lifecycle#bind-address-cannot-be-read
+    private static void proxyBindAddress() throws Exception {
+        File proxy = Files.createTempDirectory("VELOCITY").toFile();
+        File toml = new File(proxy, "velocity.toml");
+        check("no velocity.toml is probed on loopback", ProxyAddress.probeHost(toml).equals("127.0.0.1"));
+        check("a fixed address is probed there", probeHostFor(toml, "bind = \"179.61.251.18:25565\"").equals("179.61.251.18"));
+        check("all addresses are probed on loopback", probeHostFor(toml, "bind = \"0.0.0.0:25565\"").equals("127.0.0.1"));
+        check("all v6 addresses are probed on loopback", probeHostFor(toml, "bind = \"[::]:25565\"").equals("127.0.0.1"));
+        check("a v6 address is probed there", probeHostFor(toml, "bind = \"[2001:db8::1]:25565\"").equals("2001:db8::1"));
+        check("an empty host is probed on loopback", probeHostFor(toml, "bind = \":25565\"").equals("127.0.0.1"));
+        check("a host name is probed by name", probeHostFor(toml, "bind = \"localhost:25565\"").equals("localhost"));
+        check("no bind line is probed on loopback",
+                probeHostFor(toml, "player-info-forwarding-mode = \"modern\"").equals("127.0.0.1"));
+        check("a key that only starts with bind is no bind line",
+                probeHostFor(toml, "bind-extra = \"10.0.0.1:1\"\nbind = \"10.0.0.2:25565\"").equals("10.0.0.2"));
+        check("an unquoted value with a comment", probeHostFor(toml, "bind = 10.0.0.3:25565 # x").equals("10.0.0.3"));
+    }
+
+    private static String probeHostFor(File toml, String content) throws Exception {
+        Files.writeString(toml.toPath(), "config-version = \"2.9\"\n" + content + "\n");
+        return ProxyAddress.probeHost(toml);
     }
 
     /** Runs in a second JVM: holds the lock on the given file until it is killed. */
