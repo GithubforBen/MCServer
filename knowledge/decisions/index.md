@@ -14,5 +14,6 @@
   * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerHandler.java:36
   * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerInstance.java:111
   * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerProcess.java:20
+  * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/ServerProcess.java:100
   * Referenced from code: ServerLauncherApplication/src/main/java/com/benschnorr/utils/server/WorldLock.java:19
 * [Shop-Mannequins werden übernommen](shop-mannequin-lifecycle.md) - Mannequins der Shops leben wie Villager persistent und werden übernommen, nicht neu aufgebaut wie in der Lobby.

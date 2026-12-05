@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-05
+
+* **Change**: 2026-12-05-server-lifecycle-unrecorded-jvm: created 0, updated 3, deprecated 0
+
 ## 2026-12-03
 
 * **Update**: Server-Lebenszyklus: PID-Verfolgung, Hänger und gesperrte Welten (Change server-lifecycle)

@@ -5,7 +5,7 @@ description: "Warum der Launcher jede Server-JVM über ihre PID verfolgt, hänge
 status: draft
 spec: openspec/specs/server-lifecycle/spec.md
 resource: ../../openspec/specs/server-lifecycle/spec.md
-change: 2026-12-03-server-lifecycle
+change: 2026-12-05-server-lifecycle-unrecorded-jvm
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T18:48:48+01:00 }
 sources:
   - id: process
@@ -18,6 +18,8 @@ sources:
     resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/proposal.md
   - id: design-2026-12-03-server-lifecycle
     resource: ../../openspec/changes/archive/2026-12-03-server-lifecycle/design.md
+  - id: proposal-2026-12-05-server-lifecycle-unrecorded-jvm
+    resource: ../../openspec/changes/archive/2026-12-05-server-lifecycle-unrecorded-jvm/proposal.md
 ---
 
 # Why
@@ -26,7 +28,7 @@ Vom 30.11.2026 19:55 bis 03.12.2026 17:08 war SURVIVAL aus, obwohl der Server se
 
 # How it works
 
-Der Startbefehl schreibt die PID nach `.server.pid` und wird per `exec` selbst zur JVM; der Launcher fragt das Betriebssystem nach dieser PID. Ein Server, dessen Port zu ist und dessen JVM noch läuft, wird weiterverfolgt, statt vergessen. Hängt er zu lange, wird er beendet, und zwar so, dass es auch bei einem hängenden Shutdown-Hook wirkt. Ein Start wird verweigert, solange die alte JVM lebt oder die Welt gesperrt ist, und der Status sagt erst „is up“, wenn der Server es selbst sagt. Wie das gebaut ist und was dagegen sprach: [Entscheidung](/decisions/server-process-tracked-by-pid.md).
+Der Startbefehl schreibt die PID nach `.server.pid` und wird per `exec` selbst zur JVM; der Launcher fragt das Betriebssystem nach dieser PID. Ein Server, dessen Port zu ist und dessen JVM noch läuft, wird weiterverfolgt, statt vergessen. Hängt er zu lange, wird er beendet, und zwar so, dass es auch bei einem hängenden Shutdown-Hook wirkt. Ein Start wird verweigert, solange die alte JVM lebt oder die Welt gesperrt ist, und der Status sagt erst „is up“, wenn der Server es selbst sagt. Fehlt die PID-Datei oder nennt sie keinen lebenden Prozess, sucht der Launcher eine `java -jar`-JVM, deren Arbeitsverzeichnis das Serververzeichnis ist. So erreicht er auch JVMs, die ein Launcher von vor dem 03.12.2026 gestartet hat: Nach dem Deploy von PR #54 blieb SURVIVAL am 05.12.2026 genau an so einer JVM gesperrt, weil der neue Launcher sie nicht kannte und den Start nur verweigerte. Wie das gebaut ist und was dagegen sprach: [Entscheidung](/decisions/server-process-tracked-by-pid.md).
 
 `testing/server-lifecycle/hung-jvm.sh` stellt den Hänger mit tmux und einer JVM mit hängendem Shutdown-Hook echt nach. Die Schritte, die einen laufenden Launcher brauchen, stehen in `testing/server-lifecycle/recipe.sh` und sind noch nicht auf dem echten Server abgegangen.
 
